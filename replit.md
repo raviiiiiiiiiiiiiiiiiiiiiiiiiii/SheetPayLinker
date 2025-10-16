@@ -1,101 +1,138 @@
-# Overview
+# Razorpay Payment Gateway with Google Sheets
 
-This is a payment gateway integration system that connects Google Sheets with Razorpay to automate payment link generation. The application reads order data from Google Sheets, looks up orders via URL parameters, and generates corresponding Razorpay payment links. It's designed to run as a serverless application on Netlify with both local development and production deployment support.
+## Overview
 
-# User Preferences
+This is a serverless payment redirector that integrates Google Sheets with Razorpay. The application takes an order number from a URL query parameter, looks up the order details in a Google Sheet, creates a Razorpay payment link, and redirects the user to complete payment. There is no UI - it functions purely as a redirect service.
+
+**Key Features:**
+- URL-based order lookup (e.g., `?order=1091` or `?order=%231091`)
+- Google Sheets integration for order data retrieval
+- Razorpay payment link generation
+- Automatic redirect to payment gateway
+
+## User Preferences
 
 Preferred communication style: Simple, everyday language.
 
-# System Architecture
+## System Architecture
 
-## Application Type
-**Serverless Express Application** - The system is built using Express.js and deployed as a Netlify serverless function. This dual-mode architecture supports both local development (traditional Express server) and production deployment (serverless functions).
+### Deployment Architecture
 
-**Rationale**: Serverless architecture eliminates server management overhead and provides automatic scaling. The serverless-http adapter allows the same Express application to run in both environments without code duplication.
+**Dual Runtime Support:**
+- **Local Development:** Express.js server running on Node.js (server.js)
+- **Production:** Netlify serverless functions (netlify/functions/server.js)
 
-## Frontend Architecture
-**Static HTML with Client-Side Rendering** - The frontend is a single-page static HTML file served from the `public` directory with embedded CSS and minimal JavaScript.
+The application uses a dual-entry approach where the same core logic is packaged differently for local vs. cloud environments. This allows developers to test the full flow locally before deploying to Netlify's serverless infrastructure.
 
-**Design Pattern**: The application uses URL query parameters (`?order=%231091`) to pass order information from external sources (likely email links or other systems) to trigger payment link generation.
+**Rationale:** Netlify Functions require serverless-http wrapper, while local development benefits from standard Express. Maintaining separate entry points keeps both environments simple and optimized.
 
-**Pros**: Simple deployment, no build process required, fast loading times
-**Cons**: Limited interactivity, requires page refresh for updates
+### Data Flow Pattern
 
-## Backend Architecture
-**Express.js with Dual Entry Points**:
-- `server.js` - Traditional Express server for local development (port 5000)
-- `netlify/functions/server.js` - Serverless function wrapper for production
+**Request → Lookup → Create Payment → Redirect**
 
-**Code Reuse Strategy**: Both entry points contain nearly identical business logic for order processing and payment link generation, suggesting the core logic could be extracted into shared modules.
+1. User hits endpoint with order query parameter
+2. Order number is sanitized (removes `#` prefix if present)
+3. Google Sheets API lookup finds matching order
+4. Razorpay payment link is generated with order amount
+5. User is redirected to Razorpay checkout
 
-## Data Flow Pattern
-**Pull-based Order Lookup**:
-1. User receives link with order parameter
-2. Frontend captures order number from URL
-3. Backend queries Google Sheets for order details
-4. System generates Razorpay payment link
-5. User redirected to payment gateway
+**Design Decision:** No intermediate UI or confirmation page. The redirect happens immediately after successful lookup, minimizing friction in the payment flow.
 
-**Alternative Considered**: Push-based webhooks from Google Sheets (rejected due to simplicity requirements and Netlify's serverless constraints)
+### Authentication Architecture
 
-## Authentication & Authorization
-**Service Account Authentication** - Google Sheets access uses OAuth 2.0 service account credentials stored as environment variables (client email and private key).
+**Service Account Model:**
+- Google Sheets access uses service account authentication (OAuth 2.0)
+- Razorpay uses API key/secret pair for payment link creation
+- All credentials managed via environment variables
 
-**Security Pattern**: Credentials are injected at runtime via environment variables, never committed to repository. The `.env.example` file provides a template without sensitive data.
+**Security Considerations:**
+- Private keys stored as environment variables with proper escaping
+- Read-only access to Google Sheets (`.readonly` scope)
+- No client-side credentials exposure (serverless backend only)
 
-**Razorpay Authentication**: Uses Basic authentication with API key/secret pair. Credentials are Base64-encoded and sent in Authorization header. Payment links are created via POST to `https://api.razorpay.com/v1/payment_links` with amount in paise (INR × 100).
+### Google Sheets Integration
 
-## Error Handling Strategy
-The application implements comprehensive error handling for:
-- Missing order parameters in URL (user-friendly error page)
-- Order not found in Google Sheets (dedicated "Order Not Found" page)
-- Google Sheets API access errors (logged and generic error shown)
-- Razorpay API failures (logged with response data for debugging)
-- Invalid column detection in sheet headers
-- All errors display user-friendly HTML pages instead of raw error messages
+**Dynamic Column Detection:**
+The system doesn't hardcode column positions. Instead, it:
+1. Reads the header row
+2. Searches for columns containing "order" + "number" for order ID
+3. Searches for columns containing "total" or "amount" for payment amount
 
-# External Dependencies
+**Pros:**
+- Flexible sheet structure (columns can be reordered)
+- Works with different column naming conventions
 
-## Third-Party Services
+**Cons:**
+- Requires consistent keyword usage in headers
+- No validation of data types or formats
 
-### Google Sheets API (googleapis ^163.0.0)
-- **Purpose**: Primary data source for order information
-- **Authentication**: OAuth 2.0 service account
-- **Scope**: Read-only access (`spreadsheets.readonly`)
-- **Sheet ID**: Hardcoded as `1sBszz9zphrpEDOG0Rxj5WMQNA-mftaeynNf5HV5vujA`
-- **Data Structure**: Expects headers in first row with columns for "order number" and "total/amount"
+### Payment Gateway Integration
 
-### Razorpay Payment Gateway
-- **Purpose**: Payment link generation and transaction processing
-- **Integration**: HTTP API via axios
-- **Configuration**: API credentials stored in environment variables
+**Razorpay Payment Links API:**
+- Creates unique payment links on-demand per order
+- Amount specified in paise (Indian currency subunit)
+- Uses Basic Authentication (API key:secret encoded in base64)
 
-### Netlify Platform
-- **Purpose**: Serverless hosting and deployment
-- **Function Runtime**: Node.js serverless functions
-- **Static Hosting**: Serves `public/` directory
-- **Configuration**: Defined in `netlify.toml`
+**Alternative Considered:** Direct Razorpay checkout integration was considered but rejected in favor of payment links for simplicity - no frontend SDK required.
 
-## NPM Dependencies
+### Error Handling Strategy
 
-### Core Dependencies
-- **express** (^5.1.0): Web framework for routing and middleware
-- **serverless-http** (^4.0.0): Adapter for running Express in serverless environments
-- **axios** (^1.12.2): HTTP client for Razorpay API calls
-- **googleapis** (^163.0.0): Official Google APIs client library
-- **dotenv** (^17.2.3): Environment variable management (dev only)
+The application appears to use implicit error handling:
+- Google Sheets API failures return null
+- Missing orders return null
+- Invalid credentials would fail at auth level
 
-### Key Architectural Decision
-**Express 5.x**: Uses the latest major version which includes breaking changes from v4. This choice provides better async/await support and improved error handling but may limit compatibility with some middleware.
+**Note:** The repository files are incomplete (server.js and netlify/functions/server.js are truncated), so the full error handling and response patterns are not visible in the provided code.
 
-## Environment Configuration
+## External Dependencies
 
-**Required Variables**:
-- `GOOGLE_CLIENT_EMAIL`: Service account email for Sheets API
-- `GOOGLE_PRIVATE_KEY`: Service account private key (newline-escaped)
-- `GOOGLE_SHEET_ID`: Target spreadsheet identifier (currently hardcoded)
-- `RAZORPAY_KEY_ID`: Razorpay API key identifier
-- `RAZORPAY_KEY_SECRET`: Razorpay API secret key
-- `PORT`: Server port (defaults to 5000 for local development)
+### Third-Party Services
 
-**Deployment Note**: Netlify automatically provides environment variables to serverless functions, while local development uses dotenv to load from `.env` file.
+1. **Google Sheets API (googleapis package v163.0.0)**
+   - Purpose: Order data storage and retrieval
+   - Authentication: Service account with read-only access
+   - API Version: v4
+   - Scope: `https://www.googleapis.com/auth/spreadsheets.readonly`
+
+2. **Razorpay Payment Gateway**
+   - Purpose: Payment link generation and processing
+   - Authentication: API key + secret (Basic Auth)
+   - Integration Method: REST API via axios
+
+3. **Netlify Functions**
+   - Purpose: Serverless hosting platform
+   - Runtime: Node.js with serverless-http wrapper
+   - Configuration: netlify.toml auto-detection
+
+### NPM Dependencies
+
+**Core Runtime:**
+- `express` (v5.1.0) - Web framework for both local and serverless
+- `serverless-http` (v4.0.0) - Express to serverless function adapter
+- `dotenv` (v17.2.3) - Environment variable management
+
+**API Clients:**
+- `googleapis` (v163.0.0) - Google Sheets API client
+- `axios` (v1.12.2) - HTTP client for Razorpay API calls
+
+### Environment Configuration
+
+**Required Environment Variables:**
+- `GOOGLE_CLIENT_EMAIL` - Service account email
+- `GOOGLE_PRIVATE_KEY` - Service account private key (requires `\n` escaping)
+- `RAZORPAY_KEY_ID` - Razorpay API key
+- `RAZORPAY_KEY_SECRET` - Razorpay API secret
+- `PORT` - Local server port (optional, defaults to 5000)
+
+### Data Storage
+
+**Google Sheets as Database:**
+- Spreadsheet ID: `1sBszz9zphrpEDOG0Rxj5WMQNA-mftaeynNf5HV5vujA` (hardcoded)
+- Sheet Name: `Sheet1`
+- Range: `A:Z` (full sheet read)
+- No write operations (read-only integration)
+
+**Limitations:**
+- No database transactions or ACID guarantees
+- Rate limits based on Google Sheets API quotas
+- No built-in indexing (linear search through rows)

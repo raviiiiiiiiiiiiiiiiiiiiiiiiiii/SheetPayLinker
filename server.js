@@ -2,12 +2,9 @@ require('dotenv').config();
 const express = require('express');
 const { google } = require('googleapis');
 const axios = require('axios');
-const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-
-app.use(express.static('public'));
 
 const GOOGLE_SHEET_ID = '1sBszz9zphrpEDOG0Rxj5WMQNA-mftaeynNf5HV5vujA';
 
@@ -105,22 +102,7 @@ app.get('/', async (req, res) => {
     const orderParam = req.query.order;
 
     if (!orderParam) {
-      return res.send(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>Payment System</title>
-          <style>
-            body { font-family: Arial, sans-serif; text-align: center; padding: 50px; }
-            .error { color: #d32f2f; }
-          </style>
-        </head>
-        <body>
-          <h1>Payment System</h1>
-          <p class="error">No order number provided. Please use ?order=XXXX in the URL.</p>
-        </body>
-        </html>
-      `);
+      return res.status(400).send('Error: No order number provided. Use ?order=XXXX');
     }
 
     const cleanOrderNumber = decodeURIComponent(orderParam).replace('#', '');
@@ -128,95 +110,15 @@ app.get('/', async (req, res) => {
     const orderData = await findOrderInSheet(cleanOrderNumber);
 
     if (!orderData) {
-      return res.send(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>Order Not Found</title>
-          <style>
-            body { font-family: Arial, sans-serif; text-align: center; padding: 50px; }
-            .error { color: #d32f2f; }
-          </style>
-        </head>
-        <body>
-          <h1>Order Not Found</h1>
-          <p class="error">Order number "${cleanOrderNumber}" was not found in the system.</p>
-        </body>
-        </html>
-      `);
+      return res.status(404).send(`Error: Order ${cleanOrderNumber} not found`);
     }
 
     const paymentLink = await createRazorpayPaymentLink(cleanOrderNumber, orderData.total);
 
-    res.send(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Redirecting to Payment</title>
-        <style>
-          body {
-            font-family: Arial, sans-serif;
-            text-align: center;
-            padding: 50px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-          }
-          .loader {
-            border: 5px solid #f3f3f3;
-            border-top: 5px solid #667eea;
-            border-radius: 50%;
-            width: 50px;
-            height: 50px;
-            animation: spin 1s linear infinite;
-            margin: 20px auto;
-          }
-          @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-          }
-          .info {
-            background: rgba(255,255,255,0.1);
-            padding: 20px;
-            border-radius: 10px;
-            display: inline-block;
-            margin-top: 20px;
-          }
-        </style>
-        <script>
-          setTimeout(function() {
-            window.location.href = '${paymentLink}';
-          }, 2000);
-        </script>
-      </head>
-      <body>
-        <h1>Redirecting to Razorpay...</h1>
-        <div class="loader"></div>
-        <div class="info">
-          <p>Order: ${cleanOrderNumber}</p>
-          <p>Amount: ₹${orderData.total.toFixed(2)}</p>
-        </div>
-        <p>Please wait while we redirect you to the payment page...</p>
-      </body>
-      </html>
-    `);
+    res.redirect(paymentLink);
   } catch (error) {
     console.error('Error processing request:', error);
-    res.status(500).send(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Error</title>
-        <style>
-          body { font-family: Arial, sans-serif; text-align: center; padding: 50px; }
-          .error { color: #d32f2f; }
-        </style>
-      </head>
-      <body>
-        <h1>Error</h1>
-        <p class="error">An error occurred while processing your request. Please try again later.</p>
-      </body>
-      </html>
-    `);
+    res.status(500).send('Error: Unable to process payment request');
   }
 });
 

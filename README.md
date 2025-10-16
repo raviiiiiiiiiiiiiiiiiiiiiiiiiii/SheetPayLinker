@@ -1,34 +1,33 @@
 # Razorpay Payment Gateway with Google Sheets
 
-A Netlify-ready Node.js + Express project that integrates Google Sheets with Razorpay for automated payment link generation.
+A simple Netlify-ready payment redirector that integrates Google Sheets with Razorpay.
 
-## Features
+## How It Works
 
-- 📊 Reads order data from Google Sheets
-- 💳 Generates Razorpay payment links automatically
-- 🔗 URL-based order lookup with `?order=%231091`
-- 🚀 Netlify-ready deployment
-- 🔒 Secure environment variable management
+1. User visits: `https://your-site.com/?order=%231091` (or `?order=1091`)
+2. System cleans the order number (removes `#`)
+3. Looks up order in Google Sheet
+4. Gets the total amount
+5. Creates Razorpay payment link
+6. **Redirects immediately to Razorpay** (no UI, just a simple redirect)
 
 ## Project Structure
 
 ```
 .
-├── server.js                    # Main Express server (for local development)
+├── server.js                    # Express server for local development
 ├── netlify/
 │   └── functions/
 │       └── server.js           # Netlify serverless function
-├── public/
-│   └── index.html              # Frontend landing page
-├── package.json                # Dependencies and scripts
+├── package.json                # Dependencies
 ├── netlify.toml                # Netlify configuration
 ├── .env.example                # Environment variables template
 └── README.md                   # This file
 ```
 
-## Setup Instructions
+## Setup
 
-### 1. Clone and Install
+### 1. Install Dependencies
 
 ```bash
 npm install
@@ -36,48 +35,40 @@ npm install
 
 ### 2. Configure Environment Variables
 
-Copy `.env.example` to `.env`:
+Create `.env` from the example:
 
 ```bash
 cp .env.example .env
 ```
 
-Fill in your credentials:
+Fill in your credentials in `.env`:
 
 ```env
-# Google Sheets API Configuration
-GOOGLE_CLIENT_EMAIL=your-service-account-email@project.iam.gserviceaccount.com
-GOOGLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nYour-Private-Key-Here\n-----END PRIVATE KEY-----\n"
-
-# Razorpay API Configuration
-RAZORPAY_KEY_ID=rzp_test_your_key_id
-RAZORPAY_KEY_SECRET=your_razorpay_secret_key
+GOOGLE_CLIENT_EMAIL=your-service-account@project.iam.gserviceaccount.com
+GOOGLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nYour-Key\n-----END PRIVATE KEY-----\n"
+RAZORPAY_KEY_ID=rzp_test_xxxxx
+RAZORPAY_KEY_SECRET=your_secret
 ```
 
 ### 3. Google Sheets Setup
 
-1. Create a Google Cloud Project
-2. Enable Google Sheets API
-3. Create a Service Account
-4. Download the JSON key file
-5. Extract `client_email` and `private_key` from the JSON
-6. Share your Google Sheet with the service account email (with Viewer permissions)
+1. Create Google Cloud Project and enable Sheets API
+2. Create Service Account and download JSON credentials
+3. Extract `client_email` and `private_key` from JSON
+4. Share your Google Sheet with the service account email
 
-**Google Sheet ID:** `1sBszz9zphrpEDOG0Rxj5WMQNA-mftaeynNf5HV5vujA`
+**Sheet ID:** `1sBszz9zphrpEDOG0Rxj5WMQNA-mftaeynNf5HV5vujA`
 
-**Required Sheet Format:**
-- Column with "order number" in header
-- Column with "total" or "amount" in header
+**Required columns:**
+- Header with "order number" (case-insensitive)
+- Header with "total" or "amount" (case-insensitive)
 
 ### 4. Razorpay Setup
 
-1. Sign up at [Razorpay](https://razorpay.com/)
-2. Get your API keys from Dashboard → Settings → API Keys
-3. Use test keys for development (`rzp_test_...`)
+1. Get API credentials from Razorpay Dashboard
+2. Use test keys for development
 
-## Local Development
-
-Run the server locally:
+## Local Testing
 
 ```bash
 npm start
@@ -85,9 +76,20 @@ npm start
 
 Visit: `http://localhost:5000/?order=1091`
 
-## Netlify Deployment
+## Deploy to Netlify
 
-### Option 1: Netlify CLI
+### Option 1: Netlify Dashboard
+
+1. Push to GitHub
+2. Import project in Netlify
+3. Add environment variables in Site Settings → Environment variables:
+   - `GOOGLE_CLIENT_EMAIL`
+   - `GOOGLE_PRIVATE_KEY` (include `\n` for newlines)
+   - `RAZORPAY_KEY_ID`
+   - `RAZORPAY_KEY_SECRET`
+4. Deploy
+
+### Option 2: Netlify CLI
 
 ```bash
 npm install -g netlify-cli
@@ -95,97 +97,52 @@ netlify login
 netlify deploy --prod
 ```
 
-### Option 2: Netlify Dashboard
+## API Behavior
 
-1. Push your code to GitHub
-2. Go to [Netlify](https://netlify.com)
-3. Click "Add new site" → "Import an existing project"
-4. Connect your GitHub repository
-5. Netlify will auto-detect the `netlify.toml` configuration
-6. Add environment variables in Netlify Dashboard:
-   - Go to Site settings → Environment variables
-   - Add all variables from `.env.example`
+### Success
+- **HTTP 302 Redirect** to Razorpay payment link
 
-### Environment Variables in Netlify
+### Errors
+- **400**: No order parameter provided
+- **404**: Order not found in sheet
+- **500**: Server error (check logs)
 
-Add these in Netlify Dashboard → Site settings → Environment variables:
+## Environment Variables for Netlify
 
-- `GOOGLE_CLIENT_EMAIL`
-- `GOOGLE_PRIVATE_KEY` (include the full key with \n line breaks)
-- `RAZORPAY_KEY_ID`
-- `RAZORPAY_KEY_SECRET`
+Add these in **Site settings → Environment variables**:
 
-**Important:** For `GOOGLE_PRIVATE_KEY`, make sure to include the newline characters (`\n`) in the value.
-
-## Usage
-
-### URL Format
-
-```
-https://your-site.com/?order=%231091
-```
-
-or
-
-```
-https://your-site.com/?order=1091
-```
-
-### How It Works
-
-1. User visits the URL with an order number
-2. System cleans the order number (removes # encoding)
-3. Searches for the order in Google Sheets
-4. Retrieves the total amount
-5. Creates a Razorpay payment link
-6. Auto-redirects the user to Razorpay payment page
-
-## Error Handling
-
-- **No order parameter:** Shows error message
-- **Order not found:** Displays "Order Not Found" page
-- **API errors:** Shows generic error message
-
-## API Endpoints
-
-### GET `/`
-
-Main endpoint that handles order lookup and payment link generation.
-
-**Query Parameters:**
-- `order` (required): Order number (e.g., `1091` or `%231091`)
-
-**Response:** HTML page with auto-redirect to Razorpay
-
-## Technologies Used
-
-- **Express.js** - Web framework
-- **Google Sheets API** - Data source
-- **Axios** - HTTP client for Razorpay API
-- **Razorpay** - Payment gateway
-- **Serverless-http** - Netlify functions adapter
-
-## Security Notes
-
-- Never commit `.env` file to Git
-- Use environment variables for all sensitive data
-- Rotate API keys regularly
-- Use Razorpay test keys for development
+| Variable | Description |
+|----------|-------------|
+| `GOOGLE_CLIENT_EMAIL` | Service account email |
+| `GOOGLE_PRIVATE_KEY` | Service account private key (with `\n`) |
+| `RAZORPAY_KEY_ID` | Razorpay API key |
+| `RAZORPAY_KEY_SECRET` | Razorpay secret key |
 
 ## Troubleshooting
 
 ### "Could not find order number or total column"
-- Ensure your Google Sheet has a header row
-- Column names must contain "order number" and "total" or "amount"
+- Verify sheet headers contain "order number" and "total" or "amount"
 
 ### "Error reading Google Sheet"
-- Verify service account email has access to the sheet
-- Check that `GOOGLE_PRIVATE_KEY` includes proper line breaks
+- Check service account has access to sheet
+- Verify `GOOGLE_PRIVATE_KEY` has proper `\n` characters
 
-### Netlify deployment fails
-- Ensure all environment variables are set in Netlify Dashboard
-- Check build logs for specific errors
-- Verify `netlify.toml` is in the root directory
+### Netlify deployment issues
+- Ensure all environment variables are set
+- Check Netlify function logs for errors
+
+## Security
+
+- Never commit `.env` to Git
+- Use test keys for development
+- Rotate API keys regularly
+
+## Technologies
+
+- Express.js
+- Google Sheets API
+- Axios (Razorpay API)
+- Serverless-http (Netlify adapter)
 
 ## License
 

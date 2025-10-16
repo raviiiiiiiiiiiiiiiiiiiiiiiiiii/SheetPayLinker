@@ -28,3 +28,8 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# Replit (these files are auto-generated and not needed for Netlify)
+.replit
+replit.md
+replit.nix
